@@ -1,6 +1,8 @@
 package cmdcommon
 
 import (
+	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/AlecAivazis/survey/v2"
@@ -65,7 +67,7 @@ And, this field is mandatory when creating a sub-task.`)
 	cmd.Flags().StringArray("fix-version", []string{}, "Release info (fixVersions)")
 	cmd.Flags().StringArray("affects-version", []string{}, "Release info (affectsVersions)")
 	cmd.Flags().StringP("original-estimate", "e", "", prefix+" Original estimate")
-	cmd.Flags().StringToString("custom", custom, "Set custom fields")
+	cmd.Flags().StringToString("custom", custom, `Set custom fields (use lower-kebab-case field names, e.g. --custom story-point-estimate=1,change-type=Patch)`)
 	cmd.Flags().StringP("template", "T", "", "Path to a file to read body/description from")
 	cmd.Flags().Bool("web", false, "Open in web browser after successful creation")
 	cmd.Flags().Bool("no-input", false, "Disable prompt for non-required fields")
@@ -247,9 +249,11 @@ func ValidateCustomFields(fields map[string]string, configuredFields []jira.Issu
 	}
 
 	fieldsMap := make(map[string]string)
+	keyToName := make(map[string]string)
 	for _, configured := range configuredFields {
 		identifier := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(configured.Name)), " ", "-")
 		fieldsMap[identifier] = configured.Name
+		keyToName[strings.ToLower(configured.Key)] = identifier
 	}
 
 	invalidCustomFields := make([]string, 0, len(fields))
@@ -260,11 +264,69 @@ func ValidateCustomFields(fields map[string]string, configuredFields []jira.Issu
 	}
 
 	if len(invalidCustomFields) > 0 {
-		cmdutil.Warn(`
+		var suggestions []string
+		for _, invalid := range invalidCustomFields {
+			suggestions = append(suggestions, suggestCustomFields(invalid, fieldsMap, keyToName)...)
+		}
+		sort.Strings(suggestions)
+
+		msg := fmt.Sprintf(`
 Some custom fields are not configured and will be ignored. This will fail with error in the future release.
-Please make sure that the passed custom fields are valid and configured accordingly in the config file.
-Invalid custom fields used in the command: %s`,
-			strings.Join(invalidCustomFields, ", "),
-		)
+Custom field names must be in lower-kebab-case (e.g. "Story point estimate" -> story-point-estimate).
+Invalid custom fields: %s`, strings.Join(invalidCustomFields, ", "))
+
+		if len(suggestions) > 0 {
+			msg += fmt.Sprintf("\nDid you mean: %s", strings.Join(suggestions, ", "))
+		}
+
+		cmdutil.Warn(msg)
 	}
+}
+
+// suggestCustomFields finds configured fields that are similar to the invalid input.
+// It checks for exact key matches (e.g. customfield_10016), shared tokens, and substring matches.
+func suggestCustomFields(invalid string, fieldsMap map[string]string, keyToName map[string]string) []string {
+	seen := make(map[string]bool)
+	lower := strings.ToLower(invalid)
+
+	// Check if input matches a configured field key (e.g. customfield_10016).
+	if name, ok := keyToName[lower]; ok {
+		seen[name] = true
+		return []string{name}
+	}
+
+	// Tokenize input on hyphens, underscores, and spaces.
+	tokenize := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+			return r == '-' || r == '_' || r == ' '
+		})
+	}
+
+	inputTokens := tokenize(invalid)
+
+	for name := range fieldsMap {
+		// Substring match in either direction.
+		if strings.Contains(name, lower) || strings.Contains(lower, name) {
+			seen[name] = true
+			continue
+		}
+		// Token overlap.
+		nameTokens := tokenize(name)
+		for _, it := range inputTokens {
+			if len(it) < 2 {
+				continue
+			}
+			for _, nt := range nameTokens {
+				if it == nt {
+					seen[name] = true
+				}
+			}
+		}
+	}
+
+	result := make([]string, 0, len(seen))
+	for name := range seen {
+		result = append(result, name)
+	}
+	return result
 }
