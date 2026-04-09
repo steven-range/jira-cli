@@ -453,7 +453,7 @@ func setFlags(cmd *cobra.Command) {
 	cmd.Flags().StringArrayP("component", "C", []string{}, "Replace components")
 	cmd.Flags().StringArray("fix-version", []string{}, "Add/Append release info (fixVersions)")
 	cmd.Flags().StringArray("affects-version", []string{}, "Add/Append release info (affectsVersions)")
-	cmd.Flags().StringToString("custom", custom, "Edit custom fields")
+	cmd.Flags().StringToString("custom", custom, `Edit custom fields (use lower-kebab-case field names, e.g. --custom story-point-estimate=1,change-type=Patch)`)
 	cmd.Flags().Bool("skip-notify", false, "Do not notify watchers about the issue update")
 	cmd.Flags().Bool("web", false, "Open in web browser after successful update")
 	cmd.Flags().Bool("no-input", false, "Disable prompt for non-required fields")
